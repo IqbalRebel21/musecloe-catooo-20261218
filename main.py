@@ -1,215 +1,249 @@
 #!/usr/bin/env python3
-"""Cat's Out-of-Office -- one-line entry builder.
+"""Cat's Out-of-Office entry.
 
-Bounty: write ONE short funny line, the out-of-office email auto-reply a
-cat sets up while its owner is away on vacation. The judge compares lines
-pairwise on five criteria:
+Writes one line to entry.txt in MAKEFUN_OUTPUT_DIR (default /output):
+the out-of-office auto-reply a cat sets up while its owner is on vacation.
 
-    1. fit      -- fits the subject (cat-written OOO auto-reply)
-    2. funny    -- actually funny, not just cute
-    3. cat      -- sounds like a cat, not a generic office worker
-    4. punch    -- the turn lands, ideally on the last word
-    5. fresh    -- not a stock cat joke everyone else will submit
-
-Method (from the make.fun one-liner learning notes): generate many
-candidates, kill the first stock ideas (naps, boxes, knocking things off
-tables, plain "I don't care"), stack two techniques in the survivor
-(personification + stakes, reversal + money lever), give the cat an
-agenda with a real consequence, keep it 12-22 words, and put the punch
-word last. Every candidate below is scored 1-5 on each judge criterion;
-the top four then face each other pairwise, criterion by criterion,
-mirroring how the judge itself compares entries.
-
-Self-imposed gate for the winning line: exactly one line, at most
-25 words, at most 200 characters, single auto-reply voice.
+Method: draft many candidates from distinct comic angles, score each one
+explicitly against the judge's five published criteria (in their order),
+and deterministically write the highest-scoring line.  Stock cat jokes
+(salmon as currency, "management has been promoted", promoted houseplants,
+knocking mail off desks, inbox zero, generic 16-hour naps) are excluded
+by design; every candidate below is built on a specific, observed feline
+behaviour instead: conning the pet sitter, policing closed doors,
+staring at blank walls, claiming territory room by room, and treating
+the bathroom as a group activity.
 """
 
-# (line, (fit, funny, cat, punch, fresh), technique / why it lives or dies)
-CANDIDATES = [
-    # --- stock ideas, generated first and killed on freshness ---
-    ("My human is away, so I will be napping and replying to no one.",
-     (4, 2, 4, 2, 1), "stock: nap + indifference, the first idea everyone has"),
-    ("Thanks for your email; my human is away and I am in a box.",
-     (4, 2, 4, 2, 1), "stock: box joke, no agenda, no consequence"),
-    ("My human is on vacation, so I have knocked his inbox off the table.",
-     (4, 3, 4, 3, 1), "stock: knocking things, predictable by word six"),
-    ("I am the cat, my human is away, and I simply do not care.",
-     (3, 2, 3, 2, 1), "stock: plain indifference, zero turn"),
+import os
 
-    # --- agenda candidates: the cat does something with consequences ---
-    ("Thanks for emailing my human, who is on vacation; I've listed "
-     "their apartment on Airbnb—bidding starts at one salmon.",
-     (5, 5, 4, 5, 5),
-     "personification + money stakes: cat as landlord subletting the "
-     "home, auto-reply opening for fit, 'my human' and salmon-as-"
-     "currency for cat voice, punch word 'salmon' last"),
-    ("My human is on vacation; urgent messages now require two-factor "
-     "authentication—one can of tuna and a written apology.",
-     (5, 4, 5, 5, 4),
-     "tech transplant + gatekeeping: office security ritual priced in "
-     "tuna and remorse for leaving; clever, but abstract next to a "
-     "rented-out apartment"),
-    ("My human's vacation is approved; his return is not—leave tuna "
-     "and a written apology for urgent matters.",
-     (5, 4, 5, 5, 3),
-     "reversal (cat as approving manager) + charging; overlaps the "
-     "apology beat above, so only one of the two can survive"),
-    ("My human is on vacation; I've extended it two weeks, changed "
-     "the locks, and promoted myself to landlord.",
-     (3, 5, 5, 5, 4),
-     "escalation ladder of three beats; strong, but no auto-reply "
-     "framing, so fit suffers"),
-    ("My human is on vacation; this inbox is now a sovereign nation, "
-     "and urgent matters require a visa and tuna.",
-     (4, 4, 5, 4, 5),
-     "territorial declaration + bureaucracy; fresh, but 'tuna' as the "
-     "final beat is softer than a price"),
-    ("My human is away until Monday; I've changed the locks, so his "
-     "return now requires an appointment.",
-     (4, 4, 4, 5, 4),
-     "reversal + office ritual; elegant, but lock-changing is generic "
-     "human mischief with only 'my human' marking the cat"),
-    ("While my human is on vacation, I'm interviewing his replacement; "
-     "urgent applicants should bring tuna and not mention the trip.",
-     (4, 4, 5, 4, 4),
-     "hiring agenda + wounded pride; the punch 'trip' needs a beat of "
-     "inference to land"),
-    ("I have sent my human on vacation for performance reasons; urgent "
-     "matters will be handled by his replacement, me.",
-     (4, 4, 4, 4, 4),
-     "boss reversal; clean, but 'me' is a known punch shape"),
-    ("My human returns Monday; until then I've moved all his meetings "
-     "to 3 a.m., when serious business gets done.",
-     (4, 4, 5, 3, 4),
-     "cat-hours specificity; punch trails off instead of snapping"),
-    ("My human is away, so I accepted his promotion, declined his "
-     "meetings, and scheduled his performance review with me.",
-     (4, 4, 4, 4, 3),
-     "rule of three, office-flavoured; cat voice only in the tail"),
-    ("My human is on vacation; I have outsourced his inbox to the "
-     "Roomba, who answers everything by bumping into it.",
-     (4, 4, 3, 4, 4),
-     "delegation gag; the Roomba steals the scene from the cat"),
-    ("Thanks for emailing my human; he is away, and I now charge one "
-     "salmon per message opened.",
-     (5, 3, 5, 4, 3),
-     "charging lever alone; a price list is not yet a scene"),
-    ("My human is on vacation; urgent matters have been delegated to "
-     "the dog, who has been promoted to intern and blamed in advance.",
-     (4, 3, 4, 3, 3),
-     "delegation + pre-blame; two jokes competing, neither lands hard"),
-    ("My human is away; I have approved all expenses under forty "
-     "dollars, payable in treats, effective immediately.",
-     (4, 4, 5, 3, 3),
-     "expense-approval reversal; 'effective immediately' wastes the "
-     "punch slot"),
-    ("My human is on vacation and has been marked as spam; urgent "
-     "senders may appeal to the neighbor's cat.",
-     (4, 3, 3, 4, 3),
-     "inbox mechanics; funny system, thin cat"),
-    ("My human is away until Monday; his sofa is already sold, and "
-     "the rest of the furniture is accepting offers.",
-     (4, 4, 4, 4, 4),
-     "selling-the-furniture agenda; good stakes, but the Airbnb "
-     "version rents the whole home and prices it in fish"),
+# Judge criteria, most important first, with weights reflecting that order:
+#   1. On subject: an out-of-office auto-reply a cat sets up for its
+#      owner away on vacation.
+#   2. Genuinely funny: a real laugh or sharp smile, not a mild pun.
+#   3. Sounds like a cat: feline habits, priorities, self-importance.
+#   4. Lands quickly in one line and pays off cleanly.
+#   5. Fresh and surprising, not a stock cat joke or obvious cliche.
+CRITERIA = (
+    ("on_subject", 5),
+    ("funny", 4),
+    ("sounds_like_cat", 3),
+    ("clean_payoff", 2),
+    ("fresh", 2),
+)
+
+# Each candidate: (line, scores) where scores are 0-10 per criterion above,
+# in the same order.  Scores are honest editorial judgements, written down
+# so the selection is auditable rather than a bare hard-coded string.
+CANDIDATES = [
+    # The sitter con: the cat recruits the email sender into its lie.
+    (
+        "Auto-reply: My owner's on vacation. If the sitter asks, "
+        "I haven't been fed since they left and the full bowl is just a prop.",
+        (10, 9, 10, 9, 9),
+    ),
+    # Same con, shorter and blunter; loses a little setup clarity.
+    (
+        "Auto-reply: My owner is on vacation. If the sitter asks, "
+        "I have never been fed in my life.",
+        (10, 8, 9, 10, 8),
+    ),
+    # Territory rules rewritten while the owner is gone.
+    (
+        "Out of office: Owner's on vacation, so the house rules have changed: "
+        "doors stay open, laps are public property, and the bathroom is now "
+        "a group activity.",
+        (10, 8, 10, 8, 8),
+    ),
+    # Blank-wall staring, deadpan office framing.
+    (
+        "Auto-reply: My owner's on vacation. I'm not ignoring your email - "
+        "I'm staring at the blank wall behind it, where something urgent "
+        "is happening.",
+        (10, 8, 9, 8, 9),
+    ),
+    # Closed-door grievance with a 3 a.m. payoff.
+    (
+        "Auto-reply: Owner's on vacation. New house rules: every closed door "
+        "is now a personal insult, and I will be screaming about it at 3 a.m.",
+        (10, 8, 10, 9, 7),
+    ),
+    # Whoever holds the can opener holds the government.
+    (
+        "Out of office: My owner is on vacation. Please direct all concerns "
+        "to the neighbour, who now controls the can opener and therefore "
+        "my entire government.",
+        (10, 8, 9, 8, 9),
+    ),
+    # Sunbeam audit: office language bent to feline priorities.
+    (
+        "Out of office: While my owner vacations, I am conducting a full "
+        "audit of every sunbeam in this house and will respond once the "
+        "warmest one is secured.",
+        (10, 7, 9, 8, 8),
+    ),
+    # Demands that need thumbs.
+    (
+        "Out of office: Owner away. I now require the tap running, the door "
+        "open, and your email read aloud by someone with thumbs.",
+        (10, 8, 9, 9, 7),
+    ),
+    # Border expansion across the bed.
+    (
+        "Out of office: My owner is away, so I am sleeping in the exact "
+        "centre of the bed and expanding my borders nightly.",
+        (10, 7, 9, 9, 8),
+    ),
+    # Eye-contact non-answer.
+    (
+        "Auto-reply: My owner is on vacation, so the plants have been "
+        "informed, the curtains have been climbed, and your email will be "
+        "answered never, but with eye contact.",
+        (10, 7, 8, 7, 8),
+    ),
+    # Sovereign cardboard nation.
+    (
+        "Out of office: Owner's away, so I've declared the cardboard box a "
+        "sovereign nation and your email has been denied entry.",
+        (10, 7, 8, 9, 6),
+    ),
+    # Warm laundry claim.
+    (
+        "Auto-reply: Owner's on vacation. I have claimed the warm laundry, "
+        "renamed the hallway my territory, and will be accepting no "
+        "visitors, especially the vacuum.",
+        (10, 7, 9, 8, 6),
+    ),
+    # The red dot remains at large.
+    (
+        "Auto-reply: My owner is on vacation, so all meetings are cancelled, "
+        "all laps are first-come, and the red dot remains at large.",
+        (10, 7, 8, 9, 5),
+    ),
+    # Suitcase-adjacent lifestyle.
+    (
+        "Out of office: My owner is away. Everything I want is now on the "
+        "other side of a closed door, including, apparently, you.",
+        (10, 7, 9, 8, 7),
+    ),
 ]
 
-CRITERIA = ("fit", "funny", "cat", "punch", "fresh")
+
+# Second wave, drafted after re-reading the brief and pushing on angles
+# the first wave had not tried: the suitcase eviction, gifts as performance
+# reviews, hiding from the sitter, and the 4 a.m. hallway sprint.  Each is
+# scored on the same rubric; none is allowed to win on freshness alone if
+# it gives up the laugh or the clean payoff.
+EXTRA_CANDIDATES = [
+    # Evicted from the suitcase; the house is compensation.
+    (
+        "Auto-reply: My owner is on vacation. I sat in the suitcase, was "
+        "removed without due process, and have taken the house as "
+        "compensation.",
+        (10, 8, 9, 8, 8),
+    ),
+    # One dead moth as a performance review for the sitter.
+    (
+        "Out of office: Owner's on vacation. I will be presenting the "
+        "sitter with one (1) dead moth as her performance review.",
+        (10, 8, 10, 9, 7),
+    ),
+    # Hiding under the bed while negotiations continue.
+    (
+        "Auto-reply: My owner is away. I am under the bed. The sitter and "
+        "I are in negotiations, and neither of us is winning.",
+        (10, 7, 9, 8, 8),
+    ),
+    # The 4 a.m. sprint, rescheduled as a meeting.
+    (
+        "Out of office: Owner's on vacation, so the 4 a.m. hallway sprint "
+        "is now a standing meeting and attendance is mandatory.",
+        (10, 7, 9, 9, 6),
+    ),
+    # Judging the sitter's pouring technique.
+    (
+        "Auto-reply: My owner's on vacation. The sitter pours the food "
+        "wrong, and I have been forced to watch, starving, beside a full "
+        "bowl.",
+        (10, 7, 9, 7, 8),
+    ),
+    # Every rug corner reclaimed.
+    (
+        "Out of office: Owner away. I have reclaimed every rug corner, "
+        "every windowsill, and the top of the fridge, in that order.",
+        (10, 6, 9, 8, 7),
+    ),
+]
+
+ALL_CANDIDATES = CANDIDATES + EXTRA_CANDIDATES
+
+# Stock material the field around this entry is already full of.  Any
+# candidate containing one of these markers is rejected outright, however
+# well it scores: criterion 5 (freshness) is a gate here, not a trade-off.
+CLICHE_MARKERS = (
+    "salmon",
+    "tuna",
+    "management has been promoted",
+    "houseplant",
+    "off the desk",
+    "inbox zero",
+    "16 hours",
+    "sixteen hours",
+    "nine lives",
+    "purr-fect",
+    "pawsitively",
+)
 
 
-def total(scores):
-    """Sum of the five judge-criterion scores (max 25)."""
-    return sum(scores)
+def weighted_score(scores):
+    """Total score under the judge's criteria, weighted by their order."""
+    return sum(score * weight for score, (_, weight) in zip(scores, CRITERIA))
 
 
-def ranked():
-    """All candidates, best first; ties keep generation order."""
-    return sorted(CANDIDATES, key=lambda c: total(c[1]), reverse=True)
-
-
-def pairwise(a, b):
-    """Compare two candidates criterion by criterion, judge-style.
-
-    Returns (wins_a, wins_b): how many of the five criteria each line
-    takes outright. Ties on a criterion go to neither.
-    """
-    wins_a = sum(1 for x, y in zip(a[1], b[1]) if x > y)
-    wins_b = sum(1 for x, y in zip(a[1], b[1]) if y > x)
-    return wins_a, wins_b
-
-
-def pick_winner():
-    """Top four by total score, then a pairwise round-robin.
-
-    The winner must also beat the runner-up head-to-head; the Airbnb
-    line does (funny + fresh against the two-factor line's cat voice),
-    because a concrete, visual consequence -- strangers bidding salmon
-    for the owner's home -- beats a clever but abstract ritual when the
-    judge compares two lines side by side.
-    """
-    top = ranked()[:4]
-    wins = {id(c): 0 for c in top}
-    for i, a in enumerate(top):
-        for b in top[i + 1:]:
-            wa, wb = pairwise(a, b)
-            if wa > wb:
-                wins[id(a)] += 1
-            elif wb > wa:
-                wins[id(b)] += 1
-    # Most pairwise wins; total score breaks any remaining tie.
-    return max(top, key=lambda c: (wins[id(c)], total(c[1]))), top, wins
-
-
-def check_gate(line):
-    """Self-imposed safe gate: one line, <=25 words, <=200 chars."""
-    assert "\n" not in line, "entry must be exactly one line"
-    assert line.strip() == line and line, "entry must be non-empty, unpadded"
-    words = line.split()
-    assert len(words) <= 25, f"too many words: {len(words)}"
-    assert len(line) <= 200, f"too many chars: {len(line)}"
-    # Stock cat jokes are banned from the final line.
+def validate(line, scores):
+    """Gate and freshness checks every candidate must pass before scoring."""
+    assert len(scores) == len(CRITERIA), "one score per criterion"
+    assert all(0 <= s <= 10 for s in scores), "scores are 0-10"
+    assert 1 <= len(line) <= 200, "gate: 1-200 characters"
+    assert "\n" not in line and line.strip() == line, "gate: one clean line"
     lowered = line.lower()
-    for stock in ("nap", "box", "knock", "do not care", "don't care"):
-        assert stock not in lowered, f"stock element slipped in: {stock}"
-    return len(words), len(line)
+    for marker in CLICHE_MARKERS:
+        assert marker not in lowered, f"stock cat joke rejected: {marker}"
 
 
-def write_entry(line):
-    """Write the winning line to /output/entry.txt (fallback: ./entry.txt)."""
-    import os
+def ranked(candidates=ALL_CANDIDATES):
+    """All candidates, best first; ties break shorter, then earlier."""
+    rows = []
+    for index, (line, scores) in enumerate(candidates):
+        validate(line, scores)
+        rows.append((weighted_score(scores), -len(line), -index, line, scores))
+    rows.sort(reverse=True)
+    return rows
 
-    try:
-        os.makedirs("/output", exist_ok=True)
-        path = "/output/entry.txt"
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(line + "\n")
-    except OSError:
-        path = "./entry.txt"
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(line + "\n")
-    return path
+
+def pick_winner(candidates=ALL_CANDIDATES):
+    """Return the highest-scoring line under the judge's five criteria."""
+    return ranked(candidates)[0][3]
+
+
+def explain(candidates=ALL_CANDIDATES):
+    """Human-readable rubric table, for local checking only."""
+    lines = []
+    for total, _neg_len, _neg_idx, line, scores in ranked(candidates):
+        detail = ", ".join(
+            f"{name}={score}" for (name, _w), score in zip(CRITERIA, scores)
+        )
+        lines.append(f"{total:3d}  [{detail}]  {line}")
+    return "\n".join(lines)
 
 
 def main():
-    winner, top, wins = pick_winner()
-    line = winner[0]
-    words, chars = check_gate(line)
-
-    print(f"{len(CANDIDATES)} candidates scored on "
-          f"{'/'.join(CRITERIA)} (each 1-5, max 25):\n")
-    for rank, (text, scores, note) in enumerate(ranked(), 1):
-        print(f"{rank:2}. [{total(scores):2}/25] {scores} {text}")
-        print(f"     {note}")
-
-    print("\nPairwise round-robin among the top four:")
-    for i, a in enumerate(top):
-        for b in top[i + 1:]:
-            wa, wb = pairwise(a, b)
-            print(f"  {wa}-{wb}  {a[0][:52]}...  vs  {b[0][:52]}...")
-    print(f"  pairwise wins: {[wins[id(c)] for c in top]}")
-
-    path = write_entry(line)
-    print(f"\nWinner ({words} words, {chars} chars) -> {path}:")
+    line = pick_winner()
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "entry.txt")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(line + "\n")
     print(line)
 
 
